@@ -10,7 +10,6 @@
     {{ "Edit transaction" if is_edit else "Add a transaction" }}
 {% endblock %}
 
-
 {% block content %}
 
 <div class="form-layout">
@@ -22,13 +21,10 @@
                 <h3>
                     {{ "Update your activity" if is_edit else "Let’s write it down" }}
                 </h3>
-
                 <p>Isi detail transaksi dengan benar, ya.</p>
             </div>
-
             <span class="panel-emoji">✎</span>
         </div>
-
 
         <form
             method="POST"
@@ -36,9 +32,8 @@
             class="transaction-form"
         >
 
-            <!-- TRANSACTION NAME -->
+            <!-- NAMA TRANSAKSI -->
             <label for="title">Nama transaksi</label>
-
             <input
                 id="title"
                 name="title"
@@ -49,13 +44,11 @@
                 required
             >
 
-
-            <!-- AMOUNT AND TYPE -->
+            <!-- JUMLAH DAN JENIS -->
             <div class="form-two">
 
                 <div>
                     <label for="amount">Jumlah (Rp)</label>
-
                     <input
                         id="amount"
                         name="amount"
@@ -68,68 +61,46 @@
                     >
                 </div>
 
-
                 <div>
                     <label for="type">Jenis transaksi</label>
-
                     <select id="type" name="type" required>
-
                         <option
                             value="expense"
                             {% if not is_edit or transaction.type == "expense" %}selected{% endif %}
                         >
                             Pengeluaran
                         </option>
-
                         <option
                             value="income"
                             {% if is_edit and transaction.type == "income" %}selected{% endif %}
                         >
                             Pemasukan
                         </option>
-
                     </select>
                 </div>
 
             </div>
 
-
-            <!-- CATEGORY AND DATE -->
+            <!-- KATEGORI DAN TANGGAL -->
             <div class="form-two">
 
                 <div>
-                    <label for="category">Kategori</label>
-
-                    <select id="category" name="category" required>
-
-                        {% set category_options = [
-                            "Makanan",
-                            "Transportasi",
-                            "Pendidikan",
-                            "Belanja",
-                            "Hiburan",
-                            "Kesehatan",
-                            "Tagihan",
-                            "Gaji",
-                            "Lainnya"
-                        ] %}
-
-                        {% for category in category_options %}
+                    <label for="category_id">Kategori</label>
+                    <select id="category_id" name="category_id" required>
+                        {% for category in categories %}
                             <option
-                                value="{{ category }}"
-                                {% if is_edit and transaction.category == category %}selected{% endif %}
+                                value="{{ category.id }}"
+                                data-type="{{ category.type }}"
+                                {% if is_edit and transaction.category_id == category.id %}selected{% endif %}
                             >
-                                {{ category }}
+                                {{ category.name }}
                             </option>
                         {% endfor %}
-
                     </select>
                 </div>
 
-
                 <div>
                     <label for="date">Tanggal</label>
-
                     <input
                         id="date"
                         name="date"
@@ -141,8 +112,102 @@
 
             </div>
 
+            <!-- SUMBER UANG -->
+<div class="allocation-section">
 
-            <!-- DESCRIPTION -->
+    <div class="allocation-heading">
+        <div>
+            <label>Pembagian sumber uang</label>
+            <p>Pilih satu atau beberapa dompet untuk transaksi ini.</p>
+        </div>
+    </div>
+
+    <div id="allocation-list">
+
+        {% if is_edit and allocations %}
+            {% for allocation in allocations %}
+            <div class="allocation-row">
+
+                <select name="allocation_source_id[]" required>
+                    {% for source in sources %}
+                    <option
+                        value="{{ source.id }}"
+                        {% if source.id == allocation.source_id %}selected{% endif %}
+                    >
+                        {{ source.name }}
+                    </option>
+                    {% endfor %}
+                </select>
+
+                <input
+                    type="number"
+                    name="allocation_amount[]"
+                    min="1"
+                    step="1"
+                    value="{{ allocation.amount|int }}"
+                    placeholder="Nominal"
+                    required
+                >
+
+                <button type="button" class="remove-allocation">
+                    ×
+                </button>
+
+            </div>
+            {% endfor %}
+        {% else %}
+            <div class="allocation-row">
+
+                <select name="allocation_source_id[]" required>
+                    {% for source in sources %}
+                    <option value="{{ source.id }}">
+                        {{ source.name }}
+                    </option>
+                    {% endfor %}
+                </select>
+
+                <input
+                    type="number"
+                    name="allocation_amount[]"
+                    min="1"
+                    step="1"
+                    placeholder="Nominal"
+                    required
+                >
+
+                <button type="button" class="remove-allocation">
+                    ×
+                </button>
+
+            </div>
+        {% endif %}
+
+    </div>
+
+    <button type="button" id="add-allocation" class="button button-quiet">
+        + Tambah sumber uang
+    </button>
+
+    <div class="allocation-summary">
+        <div>
+            <span>Total transaksi</span>
+            <strong id="transaction-total">Rp 0</strong>
+        </div>
+
+        <div>
+            <span>Total pembagian</span>
+            <strong id="allocation-total">Rp 0</strong>
+        </div>
+
+        <p id="allocation-status">
+            Masukkan pembagian nominal sumber uang.
+        </p>
+    </div>
+
+</div>
+
+
+            <!-- CATATAN -->
             <label for="description">
                 Catatan
                 <span class="optional">(opsional)</span>
@@ -156,8 +221,7 @@
                 maxlength="500"
             >{{ transaction.description if is_edit and transaction.description else '' }}</textarea>
 
-
-            <!-- FORM ACTIONS -->
+            <!-- TOMBOL -->
             <div class="form-actions">
 
                 <a
@@ -180,8 +244,7 @@
 
     </section>
 
-
-    <!-- REMINDER CARD -->
+    <!-- REMINDER -->
     <aside class="form-tip">
 
         <span class="tip-icon">♡</span>

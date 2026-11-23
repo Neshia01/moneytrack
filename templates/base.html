@@ -75,7 +75,37 @@
                 <span class="soon">soon</span>
             </a>
 
+            <a href="{{ url_for('settings') }}" class="nav-link {% if request.endpoint == 'settings' %}active{% endif %}">
+                <span class="nav-icon">⚙</span>
+                Pengaturan
+            </a>
+
         </nav>
+        
+        <!-- MY WALLETS -->
+        <div class="sidebar-wallets">
+
+            <div class="wallet-heading">
+                <span>Dompet Saya</span>
+                <span class="wallet-heading-icon">♡</span>
+            </div>
+
+            {% for source in sidebar_sources %}
+            <div class="wallet-item">
+                <span class="wallet-name">{{ source.name }}</span>
+                <span class="wallet-balance">
+            {{ format_currency(source.balance) }}
+            </span>
+            </div>
+            {% endfor %}
+
+            <div class="wallet-total">
+                <span>Total saldo</span>
+                <strong>{{ format_currency(sidebar_total_balance) }}</strong>
+            </div>
+
+        </div>
+
 
         <!-- SIDEBAR BOTTOM -->
         <div class="sidebar-bottom">

@@ -1,0 +1,197 @@
+
+{% extends "base.html" %}
+
+{% block title %}Pengaturan - MoneyTrack{% endblock %}
+
+{% block content %}
+
+<div class="page-heading">
+    <div>
+        <h1>Pengaturan</h1>
+        <p>Atur kategori transaksi dan sumber uangmu.</p>
+    </div>
+</div>
+
+<div class="settings-grid">
+
+    <!-- CATEGORY MANAGEMENT -->
+    <section class="settings-card">
+        <div class="settings-card-heading">
+            <div>
+                <h2>Kategori Transaksi</h2>
+                <p>Kelola kategori pemasukan dan pengeluaran.</p>
+            </div>
+            <span class="settings-icon">🏷️</span>
+        </div>
+
+        <form action="{{ url_for('add_category') }}" method="POST"
+              class="settings-form">
+
+            <div class="form-group">
+                <label for="category-name">Nama kategori</label>
+                <input
+                    type="text"
+                    id="category-name"
+                    name="name"
+                    placeholder="Contoh: Skincare"
+                    required
+                >
+            </div>
+
+            <div class="form-group">
+                <label for="category-type">Jenis kategori</label>
+                <select id="category-type" name="type" required>
+                    <option value="expense">Pengeluaran</option>
+                    <option value="income">Pemasukan</option>
+                </select>
+            </div>
+
+            <button type="submit" class="btn-primary">
+                + Tambah Kategori
+            </button>
+        </form>
+
+        <div class="settings-list">
+
+    <!-- PENGELUARAN -->
+    <div class="category-group">
+        <h3>Kategori Pengeluaran</h3>
+
+        {% for category in categories %}
+            {% if category.type == 'expense' %}
+            <div class="settings-list-item">
+                <div class="settings-item-info">
+                    <strong>{{ category.name }}</strong>
+                    <small>Pengeluaran</small>
+                </div>
+
+                {% if category.transaction_count == 0 and category.budget_count == 0 %}
+                <form
+                    action="{{ url_for('delete_category', id=category.id) }}"
+                    method="POST"
+                    onsubmit="return confirm('Yakin ingin menghapus kategori ini?')"
+                >
+                    <button type="submit" class="btn-delete">
+                        Hapus
+                    </button>
+                </form>
+                {% else %}
+                <span class="used-label">Sedang digunakan</span>
+                {% endif %}
+            </div>
+            {% endif %}
+        {% endfor %}
+    </div>
+
+    <!-- PEMASUKAN -->
+    <div class="category-group">
+        <h3>Kategori Pemasukan</h3>
+
+        {% for category in categories %}
+            {% if category.type == 'income' %}
+            <div class="settings-list-item">
+                <div class="settings-item-info">
+                    <strong>{{ category.name }}</strong>
+                    <small>Pemasukan</small>
+                </div>
+
+                {% if category.transaction_count == 0 and category.budget_count == 0 %}
+                <form
+                    action="{{ url_for('delete_category', id=category.id) }}"
+                    method="POST"
+                    onsubmit="return confirm('Yakin ingin menghapus kategori ini?')"
+                >
+                    <button type="submit" class="btn-delete">
+                        Hapus
+                    </button>
+                </form>
+                {% else %}
+                <span class="used-label">Sedang digunakan</span>
+                {% endif %}
+            </div>
+            {% endif %}
+        {% endfor %}
+    </div>
+
+</div>
+    </section>
+
+
+    <!-- MONEY SOURCE MANAGEMENT -->
+    <section class="settings-card">
+        <div class="settings-card-heading">
+            <div>
+                <h2>Sumber Uang</h2>
+                <p>Kelola tempat penyimpanan uangmu.</p>
+            </div>
+            <span class="settings-icon">💰</span>
+        </div>
+
+        <form action="{{ url_for('add_source') }}" method="POST"
+              class="settings-form">
+
+            <div class="form-group">
+                <label for="source-name">Nama sumber uang</label>
+                <input
+                    type="text"
+                    id="source-name"
+                    name="name"
+                    placeholder="Contoh: BCA, DANA, GoPay"
+                    required
+                >
+            </div>
+
+            <div class="form-group">
+                <label for="initial-balance">Saldo awal (Rp)</label>
+                <input
+                    type="number"
+                    id="initial-balance"
+                    name="initial_balance"
+                    min="0"
+                    step="1"
+                    value="0"
+                    required
+                >
+            </div>
+
+            <button type="submit" class="btn-primary">
+                + Tambah Sumber Uang
+            </button>
+        </form>
+
+        <div class="settings-list">
+            <h3>Daftar Sumber Uang</h3>
+
+            {% for source in sources %}
+            <div class="settings-list-item">
+                <div class="settings-item-info">
+                    <strong>{{ source.name }}</strong>
+                    <small>
+                        Saldo awal:
+                        {{ format_currency(source.initial_balance) }}
+                    </small>
+                </div>
+
+                {% if source.transaction_count == 0 and sources|length > 1 %}
+                <form
+                    action="{{ url_for('delete_source', id=source.id) }}"
+                    method="POST"
+                    onsubmit="return confirm('Yakin ingin menghapus sumber uang ini?')"
+                >
+                    <button type="submit" class="btn-delete">
+                        Hapus
+                    </button>
+                </form>
+                {% else %}
+                <span class="used-label">Tidak dapat dihapus</span>
+                {% endif %}
+            </div>
+            {% else %}
+            <p class="empty-settings">Belum ada sumber uang.</p>
+            {% endfor %}
+        </div>
+    </section>
+
+</div>
+
+{% endblock %}

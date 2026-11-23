@@ -29,6 +29,7 @@
                         <th>KATEGORI</th>
                         <th>TIPE</th>
                         <th>TANGGAL</th>
+                        <th>SUMBER UANG</th>
                         <th>JUMLAH</th>
                         <th>AKSI</th>
                     </tr>
@@ -62,6 +63,22 @@
 
                             <td class="muted-cell">
                                 {{ item.date }}
+                            </td>
+
+                            <td>
+                                <div class="transaction-sources">
+                                    {% for allocation in item.allocations %}
+                                        <div class="source-allocation">
+                                            <span>{{ allocation.source_name }}</span>
+
+                                            {% if item.allocations|length > 1 %}
+                                                <small>
+                                                    {{ format_currency(allocation.amount) }}
+                                                </small>
+                                            {% endif %}
+                                        </div>
+                                    {% endfor %}
+                                </div>
                             </td>
 
                             <td class="{{ 'amount-income' if item.type == 'income' else 'amount-expense' }}">
