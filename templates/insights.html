@@ -1,0 +1,255 @@
+{% extends "base.html" %}
+
+{% block title %}Insights | MoneyTrack{% endblock %}
+{% block heading %}Financial Insights{% endblock %}
+
+{% block content %}
+
+<section class="page-intro">
+    <div>
+        <h2>Kenali pola keuanganmu ✿</h2>
+        <p>Lihat perkembangan dan kebiasaan pengeluaranmu.</p>
+    </div>
+</section>
+
+<!-- MONTH FILTER -->
+<section class="month-filter-panel">
+    <form method="GET" action="{{ url_for('insights') }}"
+          class="month-filter-form">
+        <div>
+            <label for="insights-month">Periode analisis</label>
+            <p>Pilih bulan yang ingin kamu analisis.</p>
+        </div>
+
+        <div class="month-filter-control">
+            <input type="month" id="insights-month" name="month"
+                   value="{{ selected_month }}" required>
+            <button type="submit" class="button button-primary">
+                Tampilkan
+            </button>
+        </div>
+    </form>
+</section>
+
+<!-- MONTHLY SUMMARY -->
+<section class="stats-grid insights-stats">
+
+    <article class="stat-card stat-income">
+        <div class="stat-top">
+            <span>Total pemasukan</span>
+            <span class="stat-symbol">↗</span>
+        </div>
+        <div class="stat-value">{{ format_currency(income) }}</div>
+        <div class="stat-note">
+            {% if income_change is none %}
+                Belum ada data bulan sebelumnya
+            {% elif income_change > 0 %}
+                Naik {{ income_change }}% dari bulan sebelumnya
+            {% elif income_change < 0 %}
+                Turun {{ income_change|abs }}% dari bulan sebelumnya
+            {% else %}
+                Sama dengan bulan sebelumnya
+            {% endif %}
+        </div>
+    </article>
+
+    <article class="stat-card stat-expense">
+        <div class="stat-top">
+            <span>Total pengeluaran</span>
+            <span class="stat-symbol">↘</span>
+        </div>
+        <div class="stat-value">{{ format_currency(expense) }}</div>
+        <div class="stat-note">
+            {% if expense_change is none %}
+                Belum ada data bulan sebelumnya
+            {% elif expense_change > 0 %}
+                Naik {{ expense_change }}% dari bulan sebelumnya
+            {% elif expense_change < 0 %}
+                Turun {{ expense_change|abs }}% dari bulan sebelumnya
+            {% else %}
+                Sama dengan bulan sebelumnya
+            {% endif %}
+        </div>
+    </article>
+
+    <article class="stat-card stat-balance">
+        <div class="stat-top">
+            <span>Selisih keuangan</span>
+            <span class="stat-symbol">♡</span>
+        </div>
+        <div class="stat-value">{{ format_currency(net_amount) }}</div>
+        <div class="stat-note">
+            {% if net_amount > 0 %}
+                Pemasukan lebih besar dari pengeluaran
+            {% elif net_amount < 0 %}
+                Pengeluaran lebih besar dari pemasukan
+            {% else %}
+                Pemasukan dan pengeluaran seimbang
+            {% endif %}
+        </div>
+    </article>
+
+</section>
+
+<!-- MONTHLY TREND -->
+<section class="panel insights-panel">
+    <div class="panel-heading">
+        <div>
+            <h3>Perkembangan keuangan</h3>
+            <p>Perbandingan pemasukan dan pengeluaran selama 6 bulan</p>
+        </div>
+        <span class="panel-emoji">▥</span>
+    </div>
+
+    <div class="insights-chart-box">
+        <canvas id="insightsTrendChart"></canvas>
+    </div>
+</section>
+
+<!-- CATEGORY ANALYSIS -->
+<section class="panel insights-panel">
+    <div class="panel-heading">
+        <div>
+            <h3>Analisis kategori</h3>
+            <p>Urutan kategori berdasarkan pengeluaran terbesar</p>
+        </div>
+        <span class="panel-emoji">◌</span>
+    </div>
+
+    {% if categories %}
+        <div class="insights-category-list">
+            {% for item in categories %}
+                <div class="insights-category-item">
+                    <div class="insights-category-info">
+                        <strong>{{ item.category }}</strong>
+                        <span>{{ format_currency(item.total) }}</span>
+                    </div>
+
+                    <div class="insights-progress">
+                        <div style="width: {{ item.percentage }}%"></div>
+                    </div>
+
+                    <small>{{ item.percentage }}% dari total pengeluaran</small>
+                </div>
+            {% endfor %}
+        </div>
+
+        <div class="category-total">
+            <span>Total pengeluaran bulan ini</span>
+            <strong>{{ format_currency(category_total) }}</strong>
+        </div>
+    {% else %}
+        <div class="insights-empty">
+            <span>♡</span>
+            <h4>Belum ada pengeluaran</h4>
+            <p>Catat transaksi pengeluaran untuk melihat analisis kategori.</p>
+        </div>
+    {% endif %}
+</section>
+
+<!-- AUTOMATIC INSIGHT -->
+<section class="spending-insight insights-highlight">
+    <div class="insight-heading">
+        <span class="insight-icon">✦</span>
+        <span>Financial note</span>
+    </div>
+
+    {% if categories %}
+        {% set top_category = categories[0] %}
+        <h4>{{ top_category.category }} menjadi pengeluaran terbesarmu.</h4>
+        <p>
+            Kamu menghabiskan
+            <strong>{{ format_currency(top_category.total) }}</strong>
+            untuk kategori ini, yaitu
+            <strong>{{ top_category.percentage }}%</strong>
+            dari seluruh pengeluaran pada bulan yang dipilih.
+        </p>
+    {% else %}
+        <h4>Mulai kenali kebiasaan keuanganmu!</h4>
+        <p>Insight akan muncul setelah kamu mencatat transaksi pengeluaran.</p>
+    {% endif %}
+</section>
+
+{% endblock %}
+
+{% block scripts %}
+<script>
+document.addEventListener("DOMContentLoaded", () => {
+    const canvas = document.getElementById("insightsTrendChart");
+    if (!canvas || typeof Chart === "undefined") return;
+
+    const trendData = {{ trend|tojson }};
+    const formatRupiah = value => new Intl.NumberFormat("id-ID", {
+        style: "currency",
+        currency: "IDR",
+        maximumFractionDigits: 0
+    }).format(value);
+
+    new Chart(canvas, {
+        type: "line",
+        data: {
+            labels: trendData.map(item => item.label),
+            datasets: [
+                {
+                    label: "Pemasukan",
+                    data: trendData.map(item => item.income),
+                    borderColor: "#83b99b",
+                    backgroundColor: "rgba(131, 185, 155, 0.12)",
+                    fill: true,
+                    tension: 0.35,
+                    borderWidth: 3
+                },
+                {
+                    label: "Pengeluaran",
+                    data: trendData.map(item => item.expense),
+                    borderColor: "#d995b4",
+                    backgroundColor: "rgba(217, 149, 180, 0.10)",
+                    fill: true,
+                    tension: 0.35,
+                    borderWidth: 3
+                }
+            ]
+        },
+        options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            interaction: {
+                intersect: false,
+                mode: "index"
+            },
+            plugins: {
+                legend: {
+                    position: "bottom",
+                    labels: {
+                        usePointStyle: true,
+                        padding: 20
+                    }
+                },
+                tooltip: {
+                    callbacks: {
+                        label: context =>
+                            `${context.dataset.label}: ${formatRupiah(context.raw)}`
+                    }
+                }
+            },
+            scales: {
+                y: {
+                    beginAtZero: true,
+                    ticks: {
+                        callback: value => formatRupiah(value)
+                    },
+                    grid: {
+                        color: "#f2edf2"
+                    }
+                },
+                x: {
+                    grid: {
+                        display: false
+                    }
+                }
+            }
+        }
+    });
+});
+</script>
+{% endblock %}

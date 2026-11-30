@@ -1,4 +1,3 @@
-
 {% extends "base.html" %}
 
 {% block title %}Dashboard | MoneyTrack{% endblock %}
@@ -312,7 +311,7 @@
             <p>Aktivitas keuangan terakhirmu</p>
         </div>
 
-        <a class="text-link" href="{{ url_for('transactions') }}">
+        <a class="text-link" href="{{ url_for('transactions', month=selected_month) }}">
             Lihat semua →
         </a>
     </div>

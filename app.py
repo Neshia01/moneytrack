@@ -1,5 +1,6 @@
 import sqlite3
 import calendar
+import math
 from pathlib import Path
 from datetime import date, datetime
 
@@ -60,6 +61,23 @@ def init_db():
                 name TEXT NOT NULL UNIQUE,
                 initial_balance REAL NOT NULL DEFAULT 0,
                 created_at TEXT DEFAULT CURRENT_TIMESTAMP
+            );
+
+            CREATE TABLE IF NOT EXISTS money_transfers (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                source_id INTEGER NOT NULL,
+                destination_id INTEGER NOT NULL,
+                amount REAL NOT NULL CHECK (amount > 0),
+                transfer_date TEXT NOT NULL,
+                description TEXT,
+
+                CHECK (source_id != destination_id),
+
+                FOREIGN KEY (source_id)
+                    REFERENCES money_sources(id),
+
+                FOREIGN KEY (destination_id)
+                    REFERENCES money_sources(id)
             );
 
             CREATE TABLE IF NOT EXISTS transactions (
@@ -147,7 +165,6 @@ def init_db():
                 t.amount
             FROM transactions t
         """)
-
 
         # Default expense categories
         expense_categories = [
@@ -255,8 +272,9 @@ def get_source_balances(connection=None):
                 s.initial_balance,
 
                 s.initial_balance
-                + COALESCE(
-                    SUM(
+
+                + COALESCE((
+                    SELECT SUM(
                         CASE
                             WHEN t.type = 'income'
                                 THEN a.amount
@@ -264,18 +282,28 @@ def get_source_balances(connection=None):
                                 THEN -a.amount
                             ELSE 0
                         END
-                    ), 0
-                ) AS balance
+                    )
+                    FROM transaction_allocations a
+                    JOIN transactions t
+                        ON t.id = a.transaction_id
+                    WHERE a.source_id = s.id
+                ), 0)
+
+                + COALESCE((
+                    SELECT SUM(mt.amount)
+                    FROM money_transfers mt
+                    WHERE mt.destination_id = s.id
+                ), 0)
+
+                - COALESCE((
+                    SELECT SUM(mt.amount)
+                    FROM money_transfers mt
+                    WHERE mt.source_id = s.id
+                ), 0)
+                    
+                AS balance
 
             FROM money_sources s
-
-            LEFT JOIN transaction_allocations a
-                ON a.source_id = s.id
-
-            LEFT JOIN transactions t
-                ON t.id = a.transaction_id
-
-            GROUP BY s.id
             ORDER BY s.name
         """).fetchall()
 
@@ -326,7 +354,6 @@ def inject_sidebar_data():
         "sidebar_total_balance": total_balance,
         "format_currency": format_currency
     }
-
 
 
 def validate_transaction(form_data):
@@ -457,6 +484,21 @@ def validate_allocations(
                 )
 
     return allocations, None
+
+
+def redirect_to_transfers(month=None, edit_id=None):
+    if month:
+        return redirect(
+            url_for("transfers", month=month, edit=edit_id)
+            if edit_id
+            else url_for("transfers", month=month)
+        )
+
+    return redirect(
+        url_for("transfers", edit=edit_id)
+        if edit_id
+        else url_for("transfers")
+    )
 
 
 # ==========================================
@@ -645,12 +687,265 @@ def dashboard():
 
 
 # ==========================================
+# FINANCIAL INSIGHTS
+# ==========================================
+
+@app.route("/insights")
+def insights():
+    selected_month = request.args.get(
+        "month",
+        date.today().strftime("%Y-%m")
+    )
+
+    # Validasi bulan yang dipilih
+    try:
+        selected_date = datetime.strptime(
+            selected_month, "%Y-%m"
+        ).date()
+    except ValueError:
+        selected_date = date.today().replace(day=1)
+        selected_month = selected_date.strftime("%Y-%m")
+
+    month_start = selected_date.replace(day=1)
+
+    # Awal bulan berikutnya
+    if selected_date.month == 12:
+        next_month = date(selected_date.year + 1, 1, 1)
+    else:
+        next_month = date(
+            selected_date.year,
+            selected_date.month + 1,
+            1
+        )
+
+    # Awal bulan sebelumnya
+    if selected_date.month == 1:
+        previous_month = date(selected_date.year - 1, 12, 1)
+    else:
+        previous_month = date(
+            selected_date.year,
+            selected_date.month - 1,
+            1
+        )
+
+    # Awal periode tren enam bulan
+    month_index = (
+        selected_date.year * 12
+        + selected_date.month - 1
+        - 5
+    )
+    trend_year, trend_month_index = divmod(month_index, 12)
+    trend_start = date(
+        trend_year,
+        trend_month_index + 1,
+        1
+    )
+
+    connection = get_db()
+
+    try:
+        # Ringkasan bulan terpilih
+        summary = connection.execute("""
+            SELECT
+                COALESCE(SUM(
+                    CASE WHEN type = 'income'
+                    THEN amount ELSE 0 END
+                ), 0) AS income,
+
+                COALESCE(SUM(
+                    CASE WHEN type = 'expense'
+                    THEN amount ELSE 0 END
+                ), 0) AS expense
+
+            FROM transactions
+            WHERE date >= ? AND date < ?
+        """, (
+            month_start.isoformat(),
+            next_month.isoformat()
+        )).fetchone()
+
+        income = summary["income"]
+        expense = summary["expense"]
+        net_amount = income - expense
+
+        # Ringkasan bulan sebelumnya
+        previous_summary = connection.execute("""
+            SELECT
+                COALESCE(SUM(
+                    CASE WHEN type = 'income'
+                    THEN amount ELSE 0 END
+                ), 0) AS income,
+
+                COALESCE(SUM(
+                    CASE WHEN type = 'expense'
+                    THEN amount ELSE 0 END
+                ), 0) AS expense
+
+            FROM transactions
+            WHERE date >= ? AND date < ?
+        """, (
+            previous_month.isoformat(),
+            month_start.isoformat()
+        )).fetchone()
+
+        previous_income = previous_summary["income"]
+        previous_expense = previous_summary["expense"]
+
+        # Persentase perubahan dibanding bulan sebelumnya
+        def calculate_change(current, previous):
+            if previous == 0:
+                return 0 if current == 0 else None
+
+            return round(
+                ((current - previous) / previous) * 100,
+                1
+            )
+
+        income_change = calculate_change(
+            income, previous_income
+        )
+        expense_change = calculate_change(
+            expense, previous_expense
+        )
+
+        # Data tren enam bulan
+        trend_rows = connection.execute("""
+            SELECT
+                strftime('%Y-%m', date) AS month,
+                SUM(
+                    CASE WHEN type = 'income'
+                    THEN amount ELSE 0 END
+                ) AS income,
+                SUM(
+                    CASE WHEN type = 'expense'
+                    THEN amount ELSE 0 END
+                ) AS expense
+            FROM transactions
+            WHERE date >= ? AND date < ?
+            GROUP BY strftime('%Y-%m', date)
+            ORDER BY month
+        """, (
+            trend_start.isoformat(),
+            next_month.isoformat()
+        )).fetchall()
+
+        trend_map = {
+            row["month"]: dict(row)
+            for row in trend_rows
+        }
+
+        month_names = [
+            "Jan", "Feb", "Mar", "Apr", "Mei", "Jun",
+            "Jul", "Agu", "Sep", "Okt", "Nov", "Des"
+        ]
+
+        trend = []
+
+        for offset in range(6):
+            current_index = (
+                trend_start.year * 12
+                + trend_start.month - 1
+                + offset
+            )
+            year, month_index = divmod(current_index, 12)
+            month_date = date(year, month_index + 1, 1)
+            month_key = month_date.strftime("%Y-%m")
+
+            values = trend_map.get(month_key, {})
+
+            trend.append({
+                "month": month_key,
+                "label": month_names[month_date.month - 1],
+                "income": values.get("income", 0),
+                "expense": values.get("expense", 0)
+            })
+
+        # Pengeluaran berdasarkan kategori
+        category_rows = connection.execute("""
+            SELECT
+                c.name AS category,
+                SUM(t.amount) AS total
+            FROM transactions t
+            JOIN categories c ON c.id = t.category_id
+            WHERE t.type = 'expense'
+              AND t.date >= ?
+              AND t.date < ?
+            GROUP BY c.id, c.name
+            ORDER BY total DESC
+        """, (
+            month_start.isoformat(),
+            next_month.isoformat()
+        )).fetchall()
+
+        categories = [
+            dict(row) for row in category_rows
+        ]
+
+    finally:
+        connection.close()
+
+    category_total = sum(
+        item["total"] for item in categories
+    )
+
+    for item in categories:
+        item["percentage"] = round(
+            item["total"] / category_total * 100,
+            1
+        ) if category_total else 0
+
+    return render_template(
+        "insights.html",
+        selected_month=selected_month,
+        income=income,
+        expense=expense,
+        net_amount=net_amount,
+        income_change=income_change,
+        expense_change=expense_change,
+        trend=trend,
+        categories=categories,
+        category_total=category_total,
+        format_currency=format_currency
+    )
+
+
+# ==========================================
 # TRANSACTION HISTORY
 # ==========================================
 
-
 @app.route("/transactions")
 def transactions():
+    selected_month = request.args.get(
+        "month",
+        date.today().strftime("%Y-%m")
+    )
+
+    # Validasi format bulan: YYYY-MM
+    try:
+        year, month = map(int, selected_month.split("-"))
+
+        if len(selected_month) != 7 or not (1 <= month <= 12):
+            raise ValueError
+
+        # Batas periode bulan terpilih
+        start_date = f"{year:04d}-{month:02d}-01"
+
+        if month == 12:
+            end_date = f"{year + 1:04d}-01-01"
+        else:
+            end_date = f"{year:04d}-{month + 1:02d}-01"
+
+    except (ValueError, TypeError):
+        selected_month = date.today().strftime("%Y-%m")
+        year, month = map(int, selected_month.split("-"))
+
+        start_date = f"{year:04d}-{month:02d}-01"
+
+        if month == 12:
+            end_date = f"{year + 1:04d}-01-01"
+        else:
+            end_date = f"{year:04d}-{month + 1:02d}-01"
+
     connection = get_db()
 
     try:
@@ -660,8 +955,10 @@ def transactions():
                 c.name AS category
             FROM transactions t
             JOIN categories c ON t.category_id = c.id
+            WHERE t.date >= ?
+              AND t.date < ?
             ORDER BY t.date DESC, t.id DESC
-        """).fetchall()
+        """, (start_date, end_date)).fetchall()
 
         transaction_list = []
 
@@ -690,6 +987,7 @@ def transactions():
     return render_template(
         "transactions.html",
         transactions=transaction_list,
+        selected_month=selected_month,
         format_currency=format_currency,
     )
 
@@ -697,7 +995,6 @@ def transactions():
 # ==========================================
 # ADD TRANSACTION
 # ==========================================
-
 
 @app.route("/transaction/add", methods=["GET", "POST"])
 def add_transaction():
@@ -788,7 +1085,6 @@ def add_transaction():
 # ==========================================
 # EDIT TRANSACTION
 # ==========================================
-
 
 @app.route("/transaction/edit/<int:id>", methods=["GET", "POST"])
 def edit_transaction(id):
@@ -950,11 +1246,19 @@ def settings():
         sources = connection.execute("""
             SELECT
                 s.*,
-                COUNT(DISTINCT a.transaction_id) AS transaction_count
+                (
+                    SELECT COUNT(*)
+                    FROM transaction_allocations a
+                    WHERE a.source_id = s.id
+                )
+                +
+                (
+                    SELECT COUNT(*)
+                    FROM money_transfers mt
+                    WHERE mt.source_id = s.id
+                        OR mt.destination_id = s.id
+                ) AS transaction_count
             FROM money_sources s
-            LEFT JOIN transaction_allocations a
-                ON a.source_id = s.id
-            GROUP BY s.id
             ORDER BY s.name
         """).fetchall()
 
@@ -965,9 +1269,9 @@ def settings():
         "settings.html",
         categories=categories,
         sources=sources,
-        format_currency=format_currency
+        format_currency=format_currency,
+        edit_source_id=request.args.get("edit_source", type=int)
     )
-
 
 @app.route("/settings/category/add", methods=["POST"])
 def add_category():
@@ -1090,6 +1394,115 @@ def add_source():
     return redirect(url_for("settings"))
 
 
+@app.route("/settings/source/edit/<int:id>", methods=["POST"])
+def edit_source(id):
+    name = request.form.get("name", "").strip()
+    raw_balance = request.form.get("initial_balance", "").strip()
+
+    # Validasi nama
+    if not name:
+        flash("Nama sumber uang wajib diisi.", "error")
+        return redirect(url_for("settings", edit_source=id))
+
+    if len(name) > 50:
+        flash("Nama sumber uang maksimal 50 karakter.", "error")
+        return redirect(url_for("settings", edit_source=id))
+
+    # Validasi saldo awal
+    try:
+        initial_balance = float(raw_balance)
+    except (ValueError, TypeError):
+        flash("Saldo awal harus berupa angka yang valid.", "error")
+        return redirect(url_for("settings", edit_source=id))
+
+    if not math.isfinite(initial_balance) or initial_balance < 0:
+        flash(
+            "Saldo awal harus berupa angka positif atau nol.",
+            "error"
+        )
+        return redirect(url_for("settings", edit_source=id))
+
+    connection = get_db()
+
+    try:
+        connection.execute("BEGIN IMMEDIATE")
+
+        source = connection.execute("""
+            SELECT id, initial_balance
+            FROM money_sources
+            WHERE id = ?
+        """, (id,)).fetchone()
+
+        if source is None:
+            flash("Sumber uang tidak ditemukan.", "error")
+            return redirect(url_for("settings"))
+
+        # Periksa saldo berjalan sebelum perubahan
+        current_balances = get_source_balances(connection)
+
+        current_balance = next(
+            (
+                float(item["balance"])
+                for item in current_balances
+                if item["id"] == id
+            ),
+            None
+        )
+
+        if current_balance is None:
+            flash(
+                "Saldo sumber uang tidak dapat diperiksa.",
+                "error"
+            )
+            return redirect(url_for("settings"))
+
+        # Hitung saldo setelah saldo awal diubah
+        adjusted_balance = current_balance + (
+            initial_balance - float(source["initial_balance"])
+        )
+
+        if adjusted_balance < 0:
+            flash(
+                "Saldo awal tidak dapat dikurangi karena "
+                "akan membuat saldo sumber uang menjadi negatif.",
+                "error"
+            )
+            return redirect(url_for("settings", edit_source=id))
+
+        # Simpan perubahan
+        connection.execute("""
+            UPDATE money_sources
+            SET name = ?, initial_balance = ?
+            WHERE id = ?
+        """, (name, initial_balance, id))
+
+        connection.commit()
+
+        flash(
+            "Sumber uang berhasil diperbarui.",
+            "success"
+        )
+
+    except sqlite3.IntegrityError:
+        connection.rollback()
+        flash(
+            "Nama sumber uang tersebut sudah digunakan.",
+            "error"
+        )
+
+    except sqlite3.Error:
+        connection.rollback()
+        flash(
+            "Terjadi kesalahan saat memperbarui sumber uang.",
+            "error"
+        )
+
+    finally:
+        connection.close()
+
+    return redirect(url_for("settings"))
+
+
 @app.route("/settings/source/delete/<int:id>", methods=["POST"])
 def delete_source(id):
     connection = get_db()
@@ -1109,6 +1522,13 @@ def delete_source(id):
             FROM transaction_allocations
             WHERE source_id = ?
         """, (id,)).fetchone()[0]
+
+        used_count += connection.execute("""
+            SELECT COUNT(*)
+            FROM money_transfers
+            WHERE source_id = ?
+                OR destination_id = ?
+        """, (id, id)).fetchone()[0]
 
         total_sources = connection.execute("""
             SELECT COUNT(*) FROM money_sources
@@ -1137,6 +1557,969 @@ def delete_source(id):
         connection.close()
 
     return redirect(url_for("settings"))
+
+
+# ==========================================
+# MONEY TRANSFER
+# ==========================================
+
+
+@app.route("/transfers")
+def transfers():
+    selected_month = request.args.get(
+        "month",
+        date.today().strftime("%Y-%m")
+    )
+
+    # Validasi format bulan
+    try:
+        selected_date = datetime.strptime(
+            selected_month, "%Y-%m"
+        ).date()
+
+        if selected_date.strftime("%Y-%m") != selected_month:
+            raise ValueError
+
+    except ValueError:
+        selected_month = date.today().strftime("%Y-%m")
+        selected_date = date.today().replace(day=1)
+
+    # Tentukan batas awal dan akhir bulan
+    start_date = selected_date.replace(day=1)
+
+    if selected_date.month == 12:
+        end_date = date(selected_date.year + 1, 1, 1)
+    else:
+        end_date = date(
+            selected_date.year,
+            selected_date.month + 1,
+            1
+        )
+
+    connection = get_db()
+
+    try:
+        # Ambil riwayat transfer sesuai bulan terpilih
+        transfer_history = connection.execute("""
+            SELECT
+                mt.*,
+                source.name AS source_name,
+                destination.name AS destination_name
+            FROM money_transfers mt
+            JOIN money_sources source
+                ON source.id = mt.source_id
+            JOIN money_sources destination
+                ON destination.id = mt.destination_id
+            WHERE mt.transfer_date >= ?
+              AND mt.transfer_date < ?
+            ORDER BY mt.transfer_date DESC, mt.id DESC
+        """, (
+            start_date.isoformat(),
+            end_date.isoformat()
+        )).fetchall()
+
+        sources = connection.execute("""
+            SELECT id, name
+            FROM money_sources
+            ORDER BY name ASC
+        """).fetchall()
+
+        edit_id = request.args.get("edit", type=int)
+        selected_transfer = None
+
+        if edit_id:
+            selected_transfer = connection.execute("""
+                SELECT *
+                FROM money_transfers
+                WHERE id = ?
+            """, (edit_id,)).fetchone()
+
+            if selected_transfer is None:
+                abort(404)
+
+    finally:
+        connection.close()
+
+    return render_template(
+        "transfers.html",
+        transfers=transfer_history,
+        sources=sources,
+        selected_transfer=selected_transfer,
+        selected_month=selected_month,
+        today=date.today().isoformat()
+    )
+
+@app.route("/transfers/add", methods=["POST"])
+def add_transfer():
+    source_id = request.form.get("source_id", type=int)
+    destination_id = request.form.get("destination_id", type=int)
+    transfer_date = request.form.get("transfer_date", "").strip()
+    description = request.form.get("description", "").strip()
+
+    try:
+        amount = float(request.form.get("amount", ""))
+    except (ValueError, TypeError):
+        flash("Nominal transfer harus berupa angka.", "error")
+        return redirect_to_transfers(
+            request.form.get("month", "").strip()
+        )
+
+    if not math.isfinite(amount) or amount <= 0:
+        flash("Nominal transfer harus lebih dari Rp0.", "error")
+        return redirect_to_transfers(
+            request.form.get("month", "").strip()
+        )
+
+    if not source_id or not destination_id:
+        flash("Pilih sumber dana asal dan tujuan.", "error")
+        return redirect_to_transfers(
+            request.form.get("month", "").strip()
+        )
+
+    if source_id == destination_id:
+        flash("Sumber dana asal dan tujuan tidak boleh sama.", "error")
+        return redirect_to_transfers(
+            request.form.get("month", "").strip()
+        )
+
+    try:
+        parsed_date = datetime.strptime(
+            transfer_date, "%Y-%m-%d"
+        ).date()
+
+        if parsed_date.isoformat() != transfer_date:
+            raise ValueError
+
+    except (ValueError, TypeError):
+        flash("Tanggal transfer tidak valid.", "error")
+        return redirect_to_transfers(
+            request.form.get("month", "").strip()
+        )
+    connection = get_db()
+
+    try:
+        connection.execute("BEGIN IMMEDIATE")
+
+        source = connection.execute("""
+            SELECT id
+            FROM money_sources
+            WHERE id = ?
+        """, (source_id,)).fetchone()
+
+        destination = connection.execute("""
+            SELECT id
+            FROM money_sources
+            WHERE id = ?
+        """, (destination_id,)).fetchone()
+
+        if source is None or destination is None:
+            connection.rollback()
+            flash("Sumber dana tidak ditemukan.", "error")
+            return redirect_to_transfers(
+            request.form.get("month", "").strip()
+        )
+
+        balances = get_source_balances(connection)
+
+        source_balance = next(
+            (
+                float(item["balance"])
+                for item in balances
+                if item["id"] == source_id
+            ),
+            0
+        )
+
+        if amount > source_balance:
+            connection.rollback()
+            flash(
+                "Saldo sumber dana asal tidak mencukupi.",
+                "error"
+            )
+            return redirect_to_transfers(
+            request.form.get("month", "").strip()
+        )
+        connection.execute("""
+            INSERT INTO money_transfers (
+                source_id,
+                destination_id,
+                amount,
+                transfer_date,
+                description
+            )
+            VALUES (?, ?, ?, ?, ?)
+        """, (
+            source_id,
+            destination_id,
+            amount,
+            transfer_date,
+            description
+        ))
+
+        connection.commit()
+        flash("Transfer berhasil ditambahkan!", "success")
+
+    except sqlite3.Error:
+        connection.rollback()
+        flash(
+            "Terjadi kesalahan saat menyimpan transfer.",
+            "error"
+        )
+
+    finally:
+        connection.close()
+
+    return redirect_to_transfers(
+            request.form.get("month", "").strip()
+        )
+
+
+@app.route("/transfers/edit/<int:id>", methods=["POST"])
+def edit_transfer(id):
+    source_id = request.form.get("source_id", type=int)
+    destination_id = request.form.get("destination_id", type=int)
+    transfer_date = request.form.get("transfer_date", "").strip()
+    description = request.form.get("description", "").strip()
+    selected_month = request.form.get("month", "").strip()
+
+    try:
+        amount = float(request.form.get("amount", ""))
+    except (ValueError, TypeError):
+        flash("Nominal transfer harus berupa angka.", "error")
+        return redirect_to_transfers(selected_month, edit_id=id)
+
+    if not math.isfinite(amount) or amount <= 0:
+        flash("Nominal transfer harus lebih dari Rp0.", "error")
+        return redirect_to_transfers(selected_month, edit_id=id)
+
+    if not source_id or not destination_id:
+        flash("Pilih sumber dana asal dan tujuan.", "error")
+        return redirect_to_transfers(selected_month, edit_id=id)
+
+    if source_id == destination_id:
+        flash("Sumber dana asal dan tujuan tidak boleh sama.", "error")
+        return redirect_to_transfers(selected_month, edit_id=id)
+
+    try:
+        parsed_date = datetime.strptime(
+            transfer_date, "%Y-%m-%d"
+        ).date()
+
+        if parsed_date.isoformat() != transfer_date:
+            raise ValueError
+
+    except (ValueError, TypeError):
+        flash("Tanggal transfer tidak valid.", "error")
+        return redirect_to_transfers(selected_month, edit_id=id)
+
+    connection = get_db()
+
+    try:
+        connection.execute("BEGIN IMMEDIATE")
+
+        old_transfer = connection.execute("""
+            SELECT *
+            FROM money_transfers
+            WHERE id = ?
+        """, (id,)).fetchone()
+
+        if old_transfer is None:
+            connection.rollback()
+            flash("Transfer tidak ditemukan.", "error")
+            return redirect_to_transfers(
+            request.form.get("month", "").strip()
+        )
+
+        source = connection.execute("""
+            SELECT id
+            FROM money_sources
+            WHERE id = ?
+        """, (source_id,)).fetchone()
+
+        destination = connection.execute("""
+            SELECT id
+            FROM money_sources
+            WHERE id = ?
+        """, (destination_id,)).fetchone()
+
+        if source is None or destination is None:
+            connection.rollback()
+            flash("Sumber dana tidak ditemukan.", "error")
+            return redirect_to_transfers(selected_month, edit_id=id)
+
+        balances = get_source_balances(connection)
+
+        source_balance = next(
+            (
+                float(item["balance"])
+                for item in balances
+                if item["id"] == source_id
+            ),
+            0
+        )
+
+        # Hilangkan sementara pengaruh transfer lama
+        if source_id == old_transfer["source_id"]:
+            source_balance += float(old_transfer["amount"])
+
+        elif source_id == old_transfer["destination_id"]:
+            source_balance -= float(old_transfer["amount"])
+
+        if amount > source_balance:
+            connection.rollback()
+            flash(
+                "Saldo sumber dana asal tidak mencukupi.",
+                "error"
+            )
+            return redirect_to_transfers(selected_month, edit_id=id)
+
+        connection.execute("""
+            UPDATE money_transfers
+            SET
+                source_id = ?,
+                destination_id = ?,
+                amount = ?,
+                transfer_date = ?,
+                description = ?
+            WHERE id = ?
+        """, (
+            source_id,
+            destination_id,
+            amount,
+            transfer_date,
+            description,
+            id
+        ))
+
+        connection.commit()
+        flash("Transfer berhasil diperbarui!", "success")
+
+    except sqlite3.Error:
+        connection.rollback()
+        flash(
+            "Terjadi kesalahan saat memperbarui transfer.",
+            "error"
+        )
+
+    finally:
+        connection.close()
+
+    return redirect_to_transfers(
+            request.form.get("month", "").strip()
+        )
+
+
+@app.route("/transfers/delete/<int:id>", methods=["POST"])
+def delete_transfer(id):
+    connection = get_db()
+    selected_month = request.form.get("month", "").strip()
+
+    try:
+        connection.execute("BEGIN IMMEDIATE")
+
+        transfer = connection.execute("""
+            SELECT *
+            FROM money_transfers
+            WHERE id = ?
+        """, (id,)).fetchone()
+
+        if transfer is None:
+            connection.rollback()
+            flash("Riwayat transfer tidak ditemukan.", "error")
+            return redirect_to_transfers(
+            request.form.get("month", "").strip()
+        )
+
+        # Periksa saldo sumber dana tujuan sebelum transfer dihapus.
+        balances = get_source_balances(connection)
+
+        destination_balance = next(
+            (
+                float(source["balance"])
+                for source in balances
+                if source["id"] == transfer["destination_id"]
+            ),
+            0
+        )
+
+        transfer_amount = float(transfer["amount"])
+
+        if destination_balance < transfer_amount:
+            connection.rollback()
+            flash(
+                "Transfer tidak dapat dihapus karena saldo sumber "
+                "dana tujuan tidak mencukupi untuk membatalkannya.",
+                "error"
+            )
+            return redirect_to_transfers(
+            request.form.get("month", "").strip()
+        )
+
+        connection.execute("""
+            DELETE FROM money_transfers
+            WHERE id = ?
+        """, (id,))
+
+        connection.commit()
+        flash("Riwayat transfer berhasil dihapus.", "success")
+
+    except sqlite3.Error:
+        connection.rollback()
+        flash(
+            "Terjadi kesalahan saat menghapus transfer.",
+            "error"
+        )
+
+    finally:
+        connection.close()
+
+    return redirect_to_transfers(
+            request.form.get("month", "").strip()
+        )
+
+
+# ==========================================
+# BUDGET MANAGEMENT
+# ==========================================
+
+@app.route("/budget")
+def budget():
+    selected_month = request.args.get(
+        "month",
+        date.today().strftime("%Y-%m")
+    )
+
+    # Validasi format bulan
+    try:
+        datetime.strptime(selected_month, "%Y-%m")
+    except ValueError:
+        selected_month = date.today().strftime("%Y-%m")
+
+    connection = get_db()
+
+    try:
+        budget_data = connection.execute("""
+            SELECT
+                c.id AS category_id,
+                c.name AS category_name,
+                b.id AS budget_id,
+                COALESCE(b.amount, 0) AS budget_amount,
+                COALESCE(SUM(t.amount), 0) AS spent_amount
+            FROM categories c
+
+            LEFT JOIN budgets b
+                ON b.category_id = c.id
+                AND b.month = ?
+
+            LEFT JOIN transactions t
+                ON t.category_id = c.id
+                AND t.type = 'expense'
+                AND substr(t.date, 1, 7) = ?
+
+            WHERE c.type = 'expense'
+
+            GROUP BY c.id, b.id
+            ORDER BY c.name
+        """, (selected_month, selected_month)).fetchall()
+
+    finally:
+        connection.close()
+
+    budgets = []
+    total_budget = 0
+    total_spent = 0
+
+    for item in budget_data:
+        budget_amount = float(item["budget_amount"])
+        spent_amount = float(item["spent_amount"])
+
+        remaining = budget_amount - spent_amount
+
+        percentage = (
+            (spent_amount / budget_amount) * 100
+            if budget_amount > 0 else 0
+        )
+
+        if budget_amount == 0:
+            status = "not-set"
+        elif percentage >= 100:
+            status = "exceeded"
+        elif percentage >= 80:
+            status = "warning"
+        else:
+            status = "safe"
+
+        budgets.append({
+            "category_id": item["category_id"],
+            "category_name": item["category_name"],
+            "budget_id": item["budget_id"],
+            "budget_amount": budget_amount,
+            "spent_amount": spent_amount,
+            "remaining": remaining,
+            "percentage": percentage,
+            "progress": min(percentage, 100),
+            "status": status
+        })
+
+        total_budget += budget_amount
+        total_spent += spent_amount
+
+    total_remaining = total_budget - total_spent
+
+    total_percentage = (
+        (total_spent / total_budget) * 100
+        if total_budget > 0 else 0
+    )
+
+    return render_template(
+        "budget.html",
+        budgets=budgets,
+        selected_month=selected_month,
+        total_budget=total_budget,
+        total_spent=total_spent,
+        total_remaining=total_remaining,
+        total_percentage=total_percentage,
+        format_currency=format_currency
+    )
+
+
+@app.route("/budget/save", methods=["POST"])
+def save_budget():
+    category_id = request.form.get("category_id", type=int)
+    month = request.form.get("month", "").strip()
+
+    try:
+        amount = float(request.form.get("amount", 0))
+    except (ValueError, TypeError):
+        flash("Nominal anggaran harus berupa angka.", "error")
+        return redirect(url_for("budget"))
+
+    # Validasi nominal
+    if amount <= 0:
+        flash("Anggaran harus lebih dari Rp0.", "error")
+        return redirect(url_for("budget", month=month))
+
+    # Validasi bulan
+    try:
+        datetime.strptime(month, "%Y-%m")
+    except ValueError:
+        flash("Bulan anggaran tidak valid.", "error")
+        return redirect(url_for("budget"))
+
+    connection = get_db()
+
+    try:
+        category = connection.execute("""
+            SELECT id
+            FROM categories
+            WHERE id = ? AND type = 'expense'
+        """, (category_id,)).fetchone()
+
+        if category is None:
+            flash("Kategori pengeluaran tidak ditemukan.", "error")
+            return redirect(url_for("budget", month=month))
+
+        connection.execute("""
+            INSERT INTO budgets (category_id, amount, month)
+            VALUES (?, ?, ?)
+            ON CONFLICT(category_id, month)
+            DO UPDATE SET amount = excluded.amount
+        """, (category_id, amount, month))
+
+        connection.commit()
+        flash("Anggaran berhasil disimpan!", "success")
+
+    finally:
+        connection.close()
+
+    return redirect(url_for("budget", month=month))
+
+
+@app.route("/budget/delete/<int:id>", methods=["POST"])
+def delete_budget(id):
+    month = request.form.get("month", "").strip()
+
+    connection = get_db()
+
+    try:
+        result = connection.execute("""
+            DELETE FROM budgets
+            WHERE id = ?
+        """, (id,))
+
+        connection.commit()
+
+        if result.rowcount == 0:
+            flash("Anggaran tidak ditemukan.", "error")
+        else:
+            flash("Anggaran berhasil dihapus.", "success")
+
+    finally:
+        connection.close()
+
+    return redirect(url_for("budget", month=month))
+
+
+# ==========================================
+# DEBT & RECEIVABLES
+# ==========================================
+
+@app.route("/debts")
+def debts():
+    connection = get_db()
+
+    try:
+        debt_list = connection.execute("""
+            SELECT
+                d.*,
+                COALESCE(SUM(p.amount), 0) AS paid_amount,
+                CASE
+                    WHEN d.status = 'paid' THEN 'paid'
+                    WHEN d.due_date IS NOT NULL
+                         AND d.due_date < date('now')
+                        THEN 'overdue'
+                    ELSE 'active'
+                END AS display_status
+            FROM debts d
+            LEFT JOIN debt_payments p ON p.debt_id = d.id
+            GROUP BY d.id
+            ORDER BY
+                CASE WHEN d.status = 'active' THEN 0 ELSE 1 END,
+                COALESCE(d.due_date, d.transaction_date) ASC,
+                d.id DESC
+        """).fetchall()
+
+        debt_total = connection.execute("""
+            SELECT COALESCE(SUM(remaining_amount), 0)
+            FROM debts
+            WHERE type = 'debt' AND status = 'active'
+        """).fetchone()[0]
+
+        receivable_total = connection.execute("""
+            SELECT COALESCE(SUM(remaining_amount), 0)
+            FROM debts
+            WHERE type = 'receivable' AND status = 'active'
+        """).fetchone()[0]
+
+        active_count = connection.execute("""
+            SELECT COUNT(*)
+            FROM debts
+            WHERE status = 'active'
+        """).fetchone()[0]
+
+        paid_count = connection.execute("""
+            SELECT COUNT(*)
+            FROM debts
+            WHERE status = 'paid'
+        """).fetchone()[0]
+
+    finally:
+        connection.close()
+
+    return render_template(
+        "debts.html",
+        debts=debt_list,
+        debt_total=debt_total,
+        receivable_total=receivable_total,
+        active_count=active_count,
+        paid_count=paid_count,
+        today=date.today().isoformat(),
+        format_currency=format_currency
+    )
+
+
+# ADD DEBT / RECEIVABLE
+
+@app.route("/debts/add", methods=["POST"])
+def add_debt():
+    person_name = request.form.get("person_name", "").strip()
+    debt_type = request.form.get("type", "").strip()
+    transaction_date = request.form.get("transaction_date", "").strip()
+    due_date = request.form.get("due_date", "").strip() or None
+    description = request.form.get("description", "").strip()
+
+    try:
+        amount = float(request.form.get("amount", 0))
+    except (ValueError, TypeError):
+        flash("Nominal harus berupa angka.", "error")
+        return redirect(url_for("debts"))
+
+    if not person_name:
+        flash("Nama orang wajib diisi.", "error")
+        return redirect(url_for("debts"))
+
+    if amount <= 0:
+        flash("Nominal harus lebih dari nol.", "error")
+        return redirect(url_for("debts"))
+
+    if debt_type not in ("debt", "receivable"):
+        flash("Jenis catatan tidak valid.", "error")
+        return redirect(url_for("debts"))
+
+    try:
+        transaction_date_obj = datetime.strptime(
+            transaction_date, "%Y-%m-%d"
+        ).date()
+
+        if due_date:
+            due_date_obj = datetime.strptime(
+                due_date, "%Y-%m-%d"
+            ).date()
+
+            if due_date_obj < transaction_date_obj:
+                flash(
+                    "Tanggal jatuh tempo tidak boleh sebelum tanggal utang dicatat.",
+                    "error"
+                )
+                return redirect(url_for("debts"))
+
+    except ValueError:
+        flash("Tanggal yang dimasukkan tidak valid.", "error")
+        return redirect(url_for("debts"))
+
+    connection = get_db()
+
+    try:
+        connection.execute("""
+            INSERT INTO debts (
+                person_name,
+                amount,
+                remaining_amount,
+                type,
+                transaction_date,
+                due_date,
+                description
+            )
+            VALUES (?, ?, ?, ?, ?, ?, ?)
+        """, (
+            person_name,
+            amount,
+            amount,
+            debt_type,
+            transaction_date,
+            due_date,
+            description
+        ))
+
+        connection.commit()
+        flash("Catatan berhasil ditambahkan!", "success")
+
+    finally:
+        connection.close()
+
+    return redirect(url_for("debts"))
+
+
+# ==========================================
+# EDIT DEBT / RECEIVABLE
+# ==========================================
+
+@app.route("/debts/edit/<int:id>", methods=["POST"])
+def edit_debt(id):
+    person_name = request.form.get("person_name", "").strip()
+    transaction_date = request.form.get("transaction_date", "").strip()
+    due_date = request.form.get("due_date", "").strip() or None
+    description = request.form.get("description", "").strip()
+
+    try:
+        new_amount = float(request.form.get("amount", 0))
+    except (ValueError, TypeError):
+        flash("Nominal harus berupa angka.", "error")
+        return redirect(url_for("debts"))
+
+    if not person_name or new_amount <= 0:
+        flash("Nama dan nominal harus diisi dengan benar.", "error")
+        return redirect(url_for("debts"))
+
+    try:
+        transaction_date_obj = datetime.strptime(
+            transaction_date, "%Y-%m-%d"
+        ).date()
+
+        if due_date:
+            due_date_obj = datetime.strptime(
+                due_date, "%Y-%m-%d"
+            ).date()
+
+            if due_date_obj < transaction_date_obj:
+                flash(
+                    "Tanggal jatuh tempo tidak boleh sebelum tanggal utang dicatat.",
+                    "error"
+                )
+                return redirect(url_for("debts"))
+
+    except ValueError:
+        flash("Tanggal yang dimasukkan tidak valid.", "error")
+        return redirect(url_for("debts"))
+
+    connection = get_db()
+
+    try:
+        item = connection.execute("""
+            SELECT *
+            FROM debts
+            WHERE id = ?
+        """, (id,)).fetchone()
+
+        if item is None:
+            flash("Catatan tidak ditemukan.", "error")
+            return redirect(url_for("debts"))
+
+        if item["status"] == "paid":
+            flash("Catatan yang sudah lunas tidak dapat diedit.", "error")
+            return redirect(url_for("debts"))
+
+        already_paid = item["amount"] - item["remaining_amount"]
+
+        if new_amount < already_paid:
+            flash(
+                "Nominal baru tidak boleh lebih kecil dari total pembayaran.",
+                "error"
+            )
+            return redirect(url_for("debts"))
+
+        new_remaining = new_amount - already_paid
+
+        connection.execute("""
+            UPDATE debts
+            SET
+                person_name = ?,
+                amount = ?,
+                remaining_amount = ?,
+                transaction_date = ?,
+                due_date = ?,
+                description = ?
+            WHERE id = ?
+        """, (
+            person_name,
+            new_amount,
+            new_remaining,
+            transaction_date,
+            due_date,
+            description,
+            id
+        ))
+
+        connection.commit()
+        flash("Catatan berhasil diperbarui!", "success")
+
+    finally:
+        connection.close()
+
+    return redirect(url_for("debts"))
+
+
+# ==========================================
+# ADD PAYMENT / INSTALLMENT
+# ==========================================
+
+@app.route("/debts/payment/<int:id>", methods=["POST"])
+def add_debt_payment(id):
+    payment_date = request.form.get("payment_date", "").strip()
+
+    try:
+        payment_amount = float(request.form.get("amount", 0))
+        datetime.strptime(payment_date, "%Y-%m-%d")
+    except (ValueError, TypeError):
+        flash("Nominal atau tanggal pembayaran tidak valid.", "error")
+        return redirect(url_for("debts"))
+
+    if payment_amount <= 0:
+        flash("Nominal pembayaran harus lebih dari nol.", "error")
+        return redirect(url_for("debts"))
+
+    connection = get_db()
+
+    try:
+        item = connection.execute("""
+            SELECT *
+            FROM debts
+            WHERE id = ?
+        """, (id,)).fetchone()
+
+        if item is None:
+            flash("Catatan tidak ditemukan.", "error")
+            return redirect(url_for("debts"))
+
+        if item["status"] == "paid":
+            flash("Catatan ini sudah lunas.", "error")
+            return redirect(url_for("debts"))
+
+        if payment_amount > item["remaining_amount"]:
+            flash(
+                "Pembayaran melebihi sisa tagihan.",
+                "error"
+            )
+            return redirect(url_for("debts"))
+
+        new_remaining = round(
+            item["remaining_amount"] - payment_amount, 2
+        )
+
+        connection.execute("""
+            INSERT INTO debt_payments (
+                debt_id,
+                amount,
+                payment_date
+            )
+            VALUES (?, ?, ?)
+        """, (id, payment_amount, payment_date))
+
+        if new_remaining <= 0:
+            connection.execute("""
+                UPDATE debts
+                SET
+                    remaining_amount = 0,
+                    status = 'paid',
+                    settled_date = ?
+                WHERE id = ?
+            """, (payment_date, id))
+        else:
+            connection.execute("""
+                UPDATE debts
+                SET remaining_amount = ?
+                WHERE id = ?
+            """, (new_remaining, id))
+
+        connection.commit()
+        flash("Pembayaran berhasil dicatat!", "success")
+
+    except Exception:
+        connection.rollback()
+        raise
+
+    finally:
+        connection.close()
+
+    return redirect(url_for("debts"))
+
+
+# ==========================================
+# DELETE DEBT / RECEIVABLE
+# ==========================================
+
+@app.route("/debts/delete/<int:id>", methods=["POST"])
+def delete_debt(id):
+    connection = get_db()
+
+    try:
+        result = connection.execute("""
+            DELETE FROM debts
+            WHERE id = ?
+        """, (id,))
+
+        connection.commit()
+
+        if result.rowcount == 0:
+            flash("Catatan tidak ditemukan.", "error")
+        else:
+            flash("Catatan berhasil dihapus.", "success")
+
+    finally:
+        connection.close()
+
+    return redirect(url_for("debts"))
+
 
 # ==========================================
 # ERROR HANDLING

@@ -1,0 +1,433 @@
+{% extends "base.html" %}
+
+{% block title %}Debt & Receivables | MoneyTrack{% endblock %}
+{% block heading %}Debt & receivables{% endblock %}
+
+{% block content %}
+
+<!-- PAGE INTRO -->
+<section class="debt-intro">
+    <div>
+        <span class="debt-eyebrow">MONEY CHECK-IN ♡</span>
+        <h2>Keep everything in balance.</h2>
+        <p>Catat utang dan piutang agar tidak ada pembayaran yang terlewat.</p>
+    </div>
+    <div class="debt-intro-icon">♡</div>
+</section>
+
+
+<!-- SUMMARY -->
+<section class="stats-grid debt-summary">
+
+    <article class="stat-card stat-expense">
+        <div class="stat-top">
+            <span>Total utang</span>
+            <span class="stat-symbol">↗</span>
+        </div>
+        <div class="stat-value">{{ format_currency(debt_total) }}</div>
+        <div class="stat-note">Sisa yang perlu kamu bayar</div>
+    </article>
+
+    <article class="stat-card stat-income">
+        <div class="stat-top">
+            <span>Total piutang</span>
+            <span class="stat-symbol">↙</span>
+        </div>
+        <div class="stat-value">{{ format_currency(receivable_total) }}</div>
+        <div class="stat-note">Sisa yang perlu kamu terima</div>
+    </article>
+
+    <article class="stat-card stat-balance">
+        <div class="stat-top">
+            <span>Catatan aktif</span>
+            <span class="stat-symbol">♡</span>
+        </div>
+        <div class="stat-value">{{ active_count }}</div>
+        <div class="stat-note">{{ paid_count }} catatan sudah lunas</div>
+    </article>
+
+</section>
+
+
+<!-- ADD FORM -->
+<section class="panel debt-form-panel">
+
+    <div class="panel-heading">
+        <div>
+            <h3>Tambah catatan baru</h3>
+            <p>Masukkan informasi utang atau piutang kamu.</p>
+        </div>
+        <span class="panel-emoji">✎</span>
+    </div>
+
+    <form action="{{ url_for('add_debt') }}" method="POST"
+          class="debt-form">
+
+        <div class="debt-form-grid">
+
+            <div class="debt-field">
+                <label for="person_name">Nama orang</label>
+                <input
+                    type="text"
+                    id="person_name"
+                    name="person_name"
+                    placeholder="Contoh: Nadia"
+                    maxlength="100"
+                    required
+                >
+            </div>
+
+            <div class="debt-field">
+                <label for="amount">Nominal (Rp)</label>
+                <input
+                    type="number"
+                    id="amount"
+                    name="amount"
+                    min="1"
+                    step="1"
+                    placeholder="Contoh: 150000"
+                    required
+                >
+            </div>
+
+            <div class="debt-field">
+                <label for="type">Jenis catatan</label>
+                <select id="type" name="type" required>
+                    <option value="debt">Utang (saya harus membayar)</option>
+                    <option value="receivable">Piutang (saya harus menerima)</option>
+                </select>
+            </div>
+
+            <div class="debt-field">
+                <label for="transaction_date">Tanggal</label>
+                <input
+                    type="date"
+                    id="transaction_date"
+                    name="transaction_date"
+                    value="{{ today }}"
+                    required
+                >
+            </div>
+
+            <div class="debt-field">
+                <label for="due_date">Tanggal jatuh tempo</label>
+                <input
+                    type="date"
+                    id="due_date"
+                    name="due_date"
+                >
+            </div>
+
+            <div class="debt-field debt-description">
+                <label for="description">Keterangan</label>
+                <input
+                    type="text"
+                    id="description"
+                    name="description"
+                    placeholder="Contoh: Pinjaman untuk kebutuhan kuliah"
+                    maxlength="250"
+                >
+            </div>
+
+        </div>
+
+        <div class="debt-form-footer">
+            <span>♡ Catatanmu akan tersimpan di MoneyTrack.</span>
+            <button type="submit" class="button button-primary">
+                ＋ Simpan catatan
+            </button>
+        </div>
+
+    </form>
+</section>
+
+
+<!-- DEBT LIST -->
+<section class="debt-list-section">
+
+    <div class="debt-section-heading">
+        <div>
+            <h3>Daftar utang & piutang</h3>
+            <p>Pantau semua catatan dan pembayaranmu.</p>
+        </div>
+        <span class="debt-count">{{ debts|length }} catatan</span>
+    </div>
+
+
+    {% if debts %}
+
+        <div class="debt-list">
+
+            {% for item in debts %}
+
+                <article class="panel debt-card">
+
+                    <div class="debt-card-top">
+
+                        <div class="debt-person">
+                            <div class="debt-avatar">
+                                {{ item.person_name[0]|upper }}
+                            </div>
+
+                            <div>
+                                <h4>{{ item.person_name }}</h4>
+                                <span class="debt-date">
+                                    Dicatat {{ item.transaction_date }}
+                                </span>
+                            </div>
+                        </div>
+
+                        <div class="debt-tags">
+                            {% if item.type == 'debt' %}
+                                <span class="debt-type-tag debt-type-out">
+                                    Utang
+                                </span>
+                            {% else %}
+                                <span class="debt-type-tag debt-type-in">
+                                    Piutang
+                                </span>
+                            {% endif %}
+
+                            {% if item.display_status == 'paid' %}
+                                <span class="debt-status debt-status-paid">
+                                    Lunas
+                                </span>
+                            {% elif item.display_status == 'overdue' %}
+                                <span class="debt-status debt-status-overdue">
+                                    Terlambat
+                                </span>
+                            {% else %}
+                                <span class="debt-status debt-status-active">
+                                    Aktif
+                                </span>
+                            {% endif %}
+                        </div>
+
+                    </div>
+
+
+                    <div class="debt-card-amounts">
+
+                        <div>
+                            <span>Total awal</span>
+                            <strong>{{ format_currency(item.amount) }}</strong>
+                        </div>
+
+                        <div>
+                            <span>Sudah dibayar</span>
+                            <strong class="debt-paid-amount">
+                                {{ format_currency(item.paid_amount) }}
+                            </strong>
+                        </div>
+
+                        <div>
+                            <span>Sisa</span>
+                            <strong class="debt-remaining">
+                                {{ format_currency(item.remaining_amount) }}
+                            </strong>
+                        </div>
+
+                    </div>
+
+
+                    {% if item.amount > 0 %}
+                        <div class="debt-progress">
+                            <div class="debt-progress-track">
+                                <div
+                                    class="debt-progress-fill"
+                                    style="width: {{ [((item.paid_amount / item.amount) * 100), 100]|min }}%;"
+                                ></div>
+                            </div>
+                            <span>
+                                {{ "%.0f"|format((item.paid_amount / item.amount) * 100) }}% terbayar
+                            </span>
+                        </div>
+                    {% endif %}
+
+
+                    <div class="debt-card-info">
+
+                        {% if item.due_date %}
+                            <span>
+                                ♧ Jatuh tempo: {{ item.due_date }}
+                            </span>
+                        {% else %}
+                            <span>♧ Belum ada tanggal jatuh tempo</span>
+                        {% endif %}
+
+                        {% if item.description %}
+                            <p>{{ item.description }}</p>
+                        {% endif %}
+
+                    </div>
+
+
+                    <div class="debt-card-actions">
+
+                        {% if item.status == 'active' %}
+                            <details class="debt-action-details">
+                                <summary class="debt-action-button debt-pay-button">
+                                    ＋ Tambah pembayaran
+                                </summary>
+
+                                <form
+                                    action="{{ url_for('add_debt_payment', id=item.id) }}"
+                                    method="POST"
+                                    class="debt-inline-form"
+                                >
+                                    <div>
+                                        <label>Nominal pembayaran</label>
+                                        <input
+                                            type="number"
+                                            name="amount"
+                                            min="1"
+                                            max="{{ item.remaining_amount }}"
+                                            step="0.01"
+                                            placeholder="Nominal (Rp)"
+                                            required
+                                        >
+                                    </div>
+
+                                    <div>
+                                        <label>Tanggal pembayaran</label>
+                                        <input
+                                            type="date"
+                                            name="payment_date"
+                                            value="{{ today }}"
+                                            required
+                                        >
+                                    </div>
+
+                                    <button type="submit" class="button button-primary">
+                                        Simpan pembayaran
+                                    </button>
+                                </form>
+                            </details>
+                        {% endif %}
+
+
+                        <details class="debt-action-details">
+                            <summary class="debt-action-button debt-edit-button">
+                                Edit
+                            </summary>
+
+                            <form
+                                action="{{ url_for('edit_debt', id=item.id) }}"
+                                method="POST"
+                                class="debt-inline-form"
+                            >
+                                <div>
+                                    <label>Nama orang</label>
+                                    <input
+                                        type="text"
+                                        name="person_name"
+                                        value="{{ item.person_name }}"
+                                        required
+                                    >
+                                </div>
+
+                                <div>
+                                    <label>Nominal awal</label>
+                                    <input
+                                        type="number"
+                                        name="amount"
+                                        min="1"
+                                        step="0.01"
+                                        value="{{ item.amount }}"
+                                        required
+                                    >
+                                </div>
+
+                                <div>
+                                    <label>Tanggal</label>
+                                    <input
+                                        type="date"
+                                        name="transaction_date"
+                                        value="{{ item.transaction_date }}"
+                                        required
+                                    >
+                                </div>
+
+                                <div>
+                                    <label>Jatuh tempo</label>
+                                    <input
+                                        type="date"
+                                        name="due_date"
+                                        value="{{ item.due_date or '' }}"
+                                        min="{{ item.transaction_date }}"
+                                    >
+                                </div>
+
+                                <div class="debt-description">
+                                    <label>Keterangan</label>
+                                    <input
+                                        type="text"
+                                        name="description"
+                                        value="{{ item.description or '' }}"
+                                    >
+                                </div>
+
+                                <button type="submit" class="button button-primary">
+                                    Simpan perubahan
+                                </button>
+                            </form>
+                        </details>
+
+
+                        <form
+                            action="{{ url_for('delete_debt', id=item.id) }}"
+                            method="POST"
+                            onsubmit="return confirm('Yakin ingin menghapus catatan ini beserta riwayat pembayarannya?');"
+                        >
+                            <button type="submit" class="debt-action-button debt-delete-button">
+                                Hapus
+                            </button>
+                        </form>
+
+                    </div>
+
+                </article>
+
+            {% endfor %}
+
+        </div>
+
+    {% else %}
+
+        <div class="panel debt-empty">
+            <div class="debt-empty-icon">♡</div>
+            <h3>Belum ada catatan</h3>
+            <p>Semua masih kosong. Yuk, mulai catat utang dan piutangmu!</p>
+        </div>
+
+    {% endif %}
+
+</section>
+
+<script>
+document.addEventListener("DOMContentLoaded", function () {
+    const transactionDate = document.getElementById("transaction_date");
+    const dueDate = document.getElementById("due_date");
+
+    if (transactionDate && dueDate) {
+        function updateDueDateMin() {
+            const minimumDate = transactionDate.value;
+
+            dueDate.min = minimumDate;
+
+            if (dueDate.value && dueDate.value < minimumDate) {
+                dueDate.value = "";
+            }
+        }
+
+        updateDueDateMin();
+
+        transactionDate.addEventListener(
+            "change",
+            updateDueDateMin
+        );
+    }
+});
+</script>
+
+{% endblock %}

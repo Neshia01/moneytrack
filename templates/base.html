@@ -62,17 +62,31 @@
                 <span class="nav-icon">＋</span>
                 Add transaction
             </a>
-
-            <a href="#" class="nav-link nav-disabled" title="Fitur sedang disiapkan">
-                <span class="nav-icon">◷</span>
-                Budget
-                <span class="soon">soon</span>
+            
+            <a
+                href="{{ url_for('transfers') }}"
+                class="nav-link {% if request.endpoint in ['transfers', 'add_transfer', 'delete_transfer'] %}active{% endif %}"
+            >
+                <span class="nav-icon">⇄</span>
+                Transfer
             </a>
 
-            <a href="#" class="nav-link nav-disabled" title="Fitur sedang disiapkan">
+            <a  href="{{ url_for('budget') }}"
+                class="nav-link {% if request.endpoint == 'budget' %}active{% endif %}">
+                <span class="nav-icon">◷</span>
+                Budget
+            </a>
+
+            <a href="{{ url_for('debts') }}"
+               class="nav-link {% if request.endpoint in ['debts', 'add_debt', 'edit_debt', 'add_debt_payment', 'delete_debt'] %}active{% endif %}">
                 <span class="nav-icon">♡</span>
                 Debt & receivables
-                <span class="soon">soon</span>
+            </a>
+
+            <a href="{{ url_for('insights') }}"
+                class="nav-link {% if request.endpoint == 'insights' %}active{% endif %}">
+                <span class="nav-icon">◈</span>
+                Insights
             </a>
 
             <a href="{{ url_for('settings') }}" class="nav-link {% if request.endpoint == 'settings' %}active{% endif %}">
@@ -146,11 +160,6 @@
                     {% block heading %}Hello there!{% endblock %}
                 </h1>
             </div>
-
-            <a class="top-add" href="{{ url_for('add_transaction') }}">
-                <span>＋</span>
-                New transaction
-            </a>
         </header>
 
         <!-- FLASH MESSAGES -->

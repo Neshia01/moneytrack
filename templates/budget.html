@@ -1,0 +1,236 @@
+{% extends "base.html" %}
+
+{% block title %}Budget | MoneyTrack{% endblock %}
+{% block heading %}My Budget{% endblock %}
+
+{% block content %}
+
+<div class="budget-page">
+
+    <!-- INTRO -->
+    <div class="budget-intro">
+        <div>
+            <span class="budget-eyebrow">PLAN YOUR SPENDING</span>
+            <h2>Atur anggaranmu ♡</h2>
+            <p>
+                Pantau pengeluaran dan jaga agar keuanganmu tetap terkontrol.
+            </p>
+        </div>
+        <div class="budget-intro-icon">🐱</div>
+    </div>
+
+    <!-- MONTH FILTER -->
+    <div class="budget-month-panel">
+        <form method="GET" action="{{ url_for('budget') }}"
+              class="budget-month-form">
+            <label for="budget-month">Periode anggaran</label>
+            <input
+                type="month"
+                id="budget-month"
+                name="month"
+                value="{{ selected_month }}"
+                onchange="this.form.submit()"
+            >
+        </form>
+    </div>
+
+    <!-- SUMMARY -->
+    <div class="stats-grid budget-summary-grid">
+
+        <div class="stat-card stat-income">
+            <div class="stat-top">
+                <span>Total Anggaran</span>
+                <span class="stat-symbol">♡</span>
+            </div>
+            <div class="stat-value">
+                {{ format_currency(total_budget) }}
+            </div>
+            <div class="stat-note">Batas pengeluaran bulan ini</div>
+        </div>
+
+        <div class="stat-card stat-expense">
+            <div class="stat-top">
+                <span>Sudah Digunakan</span>
+                <span class="stat-symbol">↗</span>
+            </div>
+            <div class="stat-value">
+                {{ format_currency(total_spent) }}
+            </div>
+            <div class="stat-note">
+                {{ "%.1f"|format(total_percentage) }}% dari total anggaran
+            </div>
+        </div>
+
+        <div class="stat-card stat-balance">
+            <div class="stat-top">
+                <span>Sisa Anggaran</span>
+                <span class="stat-symbol">✿</span>
+            </div>
+            <div class="stat-value">
+                {{ format_currency(total_remaining) }}
+            </div>
+            <div class="stat-note">Sisa batas pengeluaran</div>
+        </div>
+
+    </div>
+
+    <!-- ADD / UPDATE BUDGET -->
+    <div class="panel budget-form-panel">
+        <div class="panel-heading">
+            <div>
+                <h3>Atur anggaran kategori</h3>
+                <p>Tambahkan batas pengeluaran untuk setiap kategori.</p>
+            </div>
+            <div class="panel-emoji">＋</div>
+        </div>
+
+        <form method="POST" action="{{ url_for('save_budget') }}"
+              class="budget-form">
+
+            <input type="hidden" name="month" value="{{ selected_month }}">
+
+            <div class="budget-form-field">
+                <label for="category_id">Kategori pengeluaran</label>
+                <select id="category_id" name="category_id" required>
+                    <option value="">Pilih kategori</option>
+                    {% for item in budgets %}
+                    <option value="{{ item.category_id }}">
+                        {{ item.category_name }}
+                    </option>
+                    {% endfor %}
+                </select>
+            </div>
+
+            <div class="budget-form-field">
+                <label for="amount">Nominal anggaran</label>
+                <input
+                    type="number"
+                    id="amount"
+                    name="amount"
+                    min="1"
+                    step="any"
+                    placeholder="Contoh: 500000"
+                    required
+                >
+            </div>
+
+            <button type="submit" class="button button-primary">
+                <span>＋</span> Simpan Anggaran
+            </button>
+
+        </form>
+
+        <p class="budget-form-note">
+            Jika kategori tersebut sudah memiliki anggaran pada bulan ini,
+            nominalnya akan diperbarui.
+        </p>
+    </div>
+
+    <!-- CATEGORY BUDGET LIST -->
+    <div class="panel budget-list-panel">
+
+        <div class="panel-heading">
+            <div>
+                <h3>Anggaran per kategori</h3>
+                <p>Perbandingan anggaran dengan pengeluaran aktual.</p>
+            </div>
+            <div class="panel-emoji">♡</div>
+        </div>
+
+        <div class="budget-list">
+
+            {% for item in budgets %}
+
+            <div class="budget-item">
+
+                <div class="budget-item-top">
+                    <div>
+                        <h4>{{ item.category_name }}</h4>
+                        <span class="budget-spent">
+                            Terpakai {{ format_currency(item.spent_amount) }}
+                        </span>
+                    </div>
+
+                    {% if item.status == "not-set" %}
+                        <span class="budget-status status-not-set">
+                            Belum diatur
+                        </span>
+                    {% elif item.status == "exceeded" %}
+                        <span class="budget-status status-exceeded">
+                            Melebihi anggaran
+                        </span>
+                    {% elif item.status == "warning" %}
+                        <span class="budget-status status-warning">
+                            Hampir habis
+                        </span>
+                    {% else %}
+                        <span class="budget-status status-safe">
+                            Aman
+                        </span>
+                    {% endif %}
+                </div>
+
+                {% if item.budget_amount > 0 %}
+
+                    <div class="budget-progress-track">
+                        <div
+                            class="budget-progress-fill {{ item.status }}"
+                            style="width: {{ item.progress }}%;">
+                        </div>
+                    </div>
+
+                    <div class="budget-item-bottom">
+                        <span>
+                            {{ "%.1f"|format(item.percentage) }}% digunakan
+                        </span>
+
+                        <strong class="{% if item.remaining < 0 %}budget-overdue{% endif %}">
+                            {% if item.remaining >= 0 %}
+                                Sisa {{ format_currency(item.remaining) }}
+                            {% else %}
+                                Lebih {{ format_currency(item.remaining|abs) }}
+                            {% endif %}
+                        </strong>
+                    </div>
+
+                    <div class="budget-limit">
+                        Anggaran: {{ format_currency(item.budget_amount) }}
+                    </div>
+
+                    <form
+                        method="POST"
+                        action="{{ url_for('delete_budget', id=item.budget_id) }}"
+                        class="budget-delete-form"
+                        onsubmit="return confirm('Hapus anggaran kategori ini?')"
+                    >
+                        <input type="hidden" name="month" value="{{ selected_month }}">
+                        <button type="submit" class="budget-delete-button">
+                            Hapus anggaran
+                        </button>
+                    </form>
+
+                {% else %}
+
+                    <div class="budget-empty-state">
+                        <span>Belum ada anggaran untuk kategori ini.</span>
+                        <span>Tambahkan melalui form di atas.</span>
+                    </div>
+
+                {% endif %}
+
+            </div>
+
+            {% else %}
+
+            <div class="budget-empty-state">
+                Belum ada kategori pengeluaran.
+            </div>
+
+            {% endfor %}
+
+        </div>
+    </div>
+
+</div>
+
+{% endblock %}

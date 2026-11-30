@@ -1,3 +1,4 @@
+
 {% extends "base.html" %}
 
 {% block title %}Transactions | MoneyTrack{% endblock %}
@@ -7,8 +8,8 @@
 
 <section class="page-intro">
     <div>
-        <h2>All transactions</h2>
-        <p>Kelola dan pantau seluruh aktivitas keuanganmu.</p>
+        <h2>Transaction history</h2>
+        <p>Kelola dan pantau aktivitas keuangan berdasarkan bulan.</p>
     </div>
 
     <a class="button button-primary" href="{{ url_for('add_transaction') }}">
@@ -17,7 +18,48 @@
 </section>
 
 
+<!-- MONTH FILTER -->
+<section class="panel transaction-filter-panel">
+
+    <form method="GET" action="{{ url_for('transactions') }}"
+          class="transaction-filter-form">
+
+        <div class="transaction-filter-info">
+            <label for="transaction-month">Periode transaksi</label>
+            <p>Pilih bulan untuk melihat riwayat transaksi.</p>
+        </div>
+
+        <div class="transaction-filter-controls">
+            <input
+                type="month"
+                id="transaction-month"
+                name="month"
+                value="{{ selected_month }}"
+                required
+            >
+
+            <button type="submit" class="button button-primary">
+                Tampilkan
+            </button>
+        </div>
+
+    </form>
+
+</section>
+
+
+<!-- TRANSACTION LIST -->
 <section class="panel">
+
+    <div class="transaction-list-heading">
+        <div>
+            <h3>
+                Transaksi
+                {{ selected_month[5:7] }}/{{ selected_month[:4] }}
+            </h3>
+            <p>{{ transactions|length }} transaksi ditemukan</p>
+        </div>
+    </div>
 
     {% if transactions %}
 
@@ -125,8 +167,8 @@
             <h3>Belum ada transaksi</h3>
 
             <p>
-                Riwayat transaksi masih kosong.
-                Yuk, catat transaksi pertamamu!
+                Tidak ada transaksi pada bulan ini.
+                Pilih periode lain atau tambahkan transaksi baru.
             </p>
 
             <a

@@ -1,0 +1,272 @@
+{% extends "base.html" %}
+
+{% block title %}Transfer | MoneyTrack{% endblock %}
+{% block heading %}Transfer between wallets{% endblock %}
+
+{% block content %}
+
+<!-- INTRO -->
+<section class="panel">
+    <div class="panel-heading">
+        <div>
+            <h3>Pindahkan uang antar sumber dana</h3>
+            <p>
+                Atur perpindahan saldo tanpa mencatatnya sebagai
+                pemasukan atau pengeluaran.
+            </p>
+        </div>
+        <span class="panel-emoji">⇄</span>
+    </div>
+</section>
+
+<!-- TRANSFER FORM -->
+<section class="panel form-panel">
+    <div class="panel-heading">
+        <div>
+            <h3>{{ 'Edit transfer' if selected_transfer else 'Buat transfer baru' }}</h3>
+            <p>
+                    {{ 'Ubah detail transfer yang sudah tercatat.' if selected_transfer
+                    else 'Isi detail sumber dana dan tujuan transfer.' }}
+            </p>
+        </div>
+        <span class="panel-emoji">♡</span>
+    </div>
+
+    {% if sources|length >= 2 %}
+
+    <form
+        method="POST"
+        action="{{
+            url_for('edit_transfer', id=selected_transfer.id)
+            if selected_transfer
+            else url_for('add_transfer')
+        }}"
+        class="transaction-form"
+    >
+        <input type="hidden" name="month" value="{{ selected_month }}">
+
+        <div class="form-two">
+            <div>
+                <label for="source_id">Dari sumber dana</label>
+                <select id="source_id" name="source_id" required>
+                    <option value="">Pilih sumber dana</option>
+                    {% for source in sources %}
+                    <option value="{{ source.id }}"
+                        {% if selected_transfer and selected_transfer.source_id == source.id %}
+                            selected
+                        {% endif %}
+                    >
+                        {{ source.name }}
+                    </option>
+                    {% endfor %}
+                </select>
+            </div>
+
+            <div>
+                <label for="destination_id">Ke sumber dana</label>
+                <select id="destination_id" name="destination_id" required>
+                    <option value="">Pilih tujuan</option>
+                    {% for source in sources %}
+                    <option value="{{ source.id }}"
+                        {% if selected_transfer and selected_transfer.destination_id == source.id %}
+                            selected
+                        {% endif %}
+                    >
+                        {{ source.name }}
+                    </option>
+                    {% endfor %}
+                </select>
+            </div>
+        </div>
+
+        <div class="form-two">
+            <div>
+                <label for="amount">Nominal transfer (Rp)</label>
+                <input
+                    type="number"
+                    id="amount"
+                    name="amount"
+                    value="{{ selected_transfer.amount if selected_transfer else '' }}"
+                    min="1"
+                    step="1"
+                    placeholder="Contoh: 100000"
+                    required
+                >
+            </div>
+
+            <div>
+                <label for="transfer_date">Tanggal transfer</label>
+                <input
+                    type="date"
+                    id="transfer_date"
+                    name="transfer_date"
+                    value="{{ selected_transfer.transfer_date if selected_transfer else today }}"
+                    max="{{ today }}"
+                    required
+                >
+            </div>
+        </div>
+
+        <div>
+            <label for="description">Keterangan (opsional)</label>
+            <input
+                type="text"
+                id="description"
+                name="description"
+                value="{{ selected_transfer.description or '' if selected_transfer else '' }}"
+                maxlength="200"
+                placeholder="Contoh: Pindah uang untuk kebutuhan harian"
+            >
+        </div>
+
+        <div class="form-two">
+            <button type="submit" class="button button-primary">
+                {{ 'Simpan perubahan' if selected_transfer else '⇄ Simpan transfer' }}
+            </button>
+
+            {% if selected_transfer %}
+            <a href="{{ url_for('transfers') }}" class="button">
+                Batal
+            </a>
+            {% endif %}
+        </div>
+
+    </form>
+
+    {% else %}
+
+    <div class="empty-state">
+        <div class="empty-icon">♡</div>
+        <h3>Belum cukup sumber dana</h3>
+        <p>
+            Kamu perlu memiliki minimal dua sumber dana
+            untuk melakukan transfer.
+        </p>
+        <a href="{{ url_for('settings') }}" class="button button-primary">
+            Kelola sumber dana
+        </a>
+    </div>
+
+    {% endif %}
+</section>
+
+<!-- TRANSFER HISTORY -->
+<section class="panel">
+    <div class="panel-heading">
+        <div>
+            <h3>Riwayat transfer</h3>
+            <p>Daftar perpindahan uang antar sumber dana.</p>
+        </div>
+        <span class="panel-emoji">▤</span>
+    </div>
+
+    <div class="transaction-filter-panel">
+    <form
+        method="GET"
+        action="{{ url_for('transfers') }}"
+        class="transaction-filter-form"
+    >
+        <div class="transaction-filter-info">
+            <label for="month">Pilih bulan</label>
+        </div>
+
+        <div class="transaction-filter-controls">
+            <input
+                type="month"
+                id="month"
+                name="month"
+                value="{{ selected_month }}"
+                required
+            >
+
+            <button type="submit" class="button button-primary">
+                Tampilkan
+            </button>
+        </div>
+    </form>
+</div>
+
+    {% if transfers %}
+
+    <div class="table-scroll">
+        <table>
+            <thead>
+                <tr>
+                    <th>TANGGAL</th>
+                    <th>DARI</th>
+                    <th>TUJUAN</th>
+                    <th>NOMINAL</th>
+                    <th>KETERANGAN</th>
+                    <th>AKSI</th>
+                </tr>
+            </thead>
+
+            <tbody>
+                {% for item in transfers %}
+                <tr>
+                    <td class="muted-cell">
+                        {{ item.transfer_date }}
+                    </td>
+
+                    <td class="transaction-name">
+                        {{ item.source_name }}
+                    </td>
+
+                    <td class="transaction-name">
+                        {{ item.destination_name }}
+                    </td>
+
+                    <td>
+                        {{ format_currency(item.amount) }}
+                    </td>
+
+                    <td class="muted-cell">
+                        {{ item.description or '-' }}
+                    </td>
+
+                    <td>
+                        <div class="form-two">
+                            <a
+                                href="{{ url_for('transfers', edit=item.id, month=selected_month) }}"
+                                class="button button-primary"
+                            >
+                                Edit
+                            </a>
+
+                            <form
+                                method="POST"
+                                action="{{ url_for('delete_transfer', id=item.id) }}"
+                                onsubmit="return confirm('Yakin ingin menghapus transfer ini? Saldo kedua sumber dana akan disesuaikan.');"
+                            >
+                            <input type="hidden" name="month" value="{{ selected_month }}">
+
+                                <button
+                                    type="submit"
+                                    class="button button-danger"
+                                >
+                                    Hapus
+                                </button>
+                            </form>
+                        </div>
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+
+    {% else %}
+
+    <div class="empty-state">
+        <div class="empty-icon">♡</div>
+        <h3>Belum ada riwayat transfer</h3>
+        <p>
+            Transfer yang kamu lakukan nantinya akan muncul
+            di bagian ini.
+        </p>
+    </div>
+
+    {% endif %}
+</section>
+
+{% endblock %}
