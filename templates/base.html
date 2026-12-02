@@ -1,3 +1,4 @@
+
 <!DOCTYPE html>
 <html lang="id">
 <head>
@@ -9,7 +10,10 @@
     <!-- Google Fonts -->
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Nunito:wght@500;600;700;800&display=swap" rel="stylesheet">
+    <link
+        href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Nunito:wght@500;600;700;800&display=swap"
+        rel="stylesheet"
+    >
 
     <!-- Main stylesheet -->
     <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
@@ -31,11 +35,11 @@
             <span class="brand-mark">m.</span>
             <span>
                 moneytrack
-                <small>your finance buddy</small>
+                <small>Teman keuanganmu</small>
             </span>
         </a>
 
-        <div class="side-label">MENU</div>
+        <div class="side-label">MENU UTAMA</div>
 
         <nav class="nav-menu">
 
@@ -43,73 +47,82 @@
                 href="{{ url_for('dashboard') }}"
                 class="nav-link {% if request.endpoint == 'dashboard' %}active{% endif %}"
             >
-                <span class="nav-icon">⌂</span>
-                Dashboard
+                <span class="nav-icon">&#8962;</span>
+                Dasbor
             </a>
 
             <a
                 href="{{ url_for('transactions') }}"
                 class="nav-link {% if request.endpoint == 'transactions' %}active{% endif %}"
             >
-                <span class="nav-icon">↕</span>
-                Transactions
+                <span class="nav-icon">&#8597;</span>
+                Transaksi
             </a>
 
             <a
                 href="{{ url_for('add_transaction') }}"
                 class="nav-link {% if request.endpoint in ['add_transaction', 'edit_transaction'] %}active{% endif %}"
             >
-                <span class="nav-icon">＋</span>
-                Add transaction
+                <span class="nav-icon">&#43;</span>
+                Tambah Transaksi
             </a>
-            
+
             <a
                 href="{{ url_for('transfers') }}"
                 class="nav-link {% if request.endpoint in ['transfers', 'add_transfer', 'delete_transfer'] %}active{% endif %}"
             >
-                <span class="nav-icon">⇄</span>
+                <span class="nav-icon">&#8644;</span>
                 Transfer
             </a>
 
-            <a  href="{{ url_for('budget') }}"
-                class="nav-link {% if request.endpoint == 'budget' %}active{% endif %}">
-                <span class="nav-icon">◷</span>
-                Budget
+            <a
+                href="{{ url_for('budget') }}"
+                class="nav-link {% if request.endpoint == 'budget' %}active{% endif %}"
+            >
+                <span class="nav-icon">&#9671;</span>
+                Anggaran
             </a>
 
-            <a href="{{ url_for('debts') }}"
-               class="nav-link {% if request.endpoint in ['debts', 'add_debt', 'edit_debt', 'add_debt_payment', 'delete_debt'] %}active{% endif %}">
-                <span class="nav-icon">♡</span>
-                Debt & receivables
+            <a
+                href="{{ url_for('debts') }}"
+                class="nav-link {% if request.endpoint in ['debts', 'add_debt', 'edit_debt', 'add_debt_payment', 'delete_debt'] %}active{% endif %}"
+            >
+                <span class="nav-icon">&#9825;</span>
+                Utang &amp; Piutang
             </a>
 
-            <a href="{{ url_for('insights') }}"
-                class="nav-link {% if request.endpoint == 'insights' %}active{% endif %}">
-                <span class="nav-icon">◈</span>
-                Insights
+            <a
+                href="{{ url_for('insights') }}"
+                class="nav-link {% if request.endpoint == 'insights' %}active{% endif %}"
+            >
+                <span class="nav-icon">&#9672;</span>
+                Analisis Keuangan
             </a>
 
-            <a href="{{ url_for('settings') }}" class="nav-link {% if request.endpoint == 'settings' %}active{% endif %}">
-                <span class="nav-icon">⚙</span>
+            <a
+                href="{{ url_for('settings') }}"
+                class="nav-link {% if request.endpoint == 'settings' %}active{% endif %}"
+            >
+                <span class="nav-icon">&#9881;</span>
                 Pengaturan
             </a>
 
         </nav>
-        
+
         <!-- MY WALLETS -->
         <div class="sidebar-wallets">
 
             <div class="wallet-heading">
                 <span>Dompet Saya</span>
-                <span class="wallet-heading-icon">♡</span>
+                <span class="wallet-heading-icon">&#9825;</span>
             </div>
 
             {% for source in sidebar_sources %}
             <div class="wallet-item">
                 <span class="wallet-name">{{ source.name }}</span>
                 <span class="wallet-balance">
-            {{ format_currency(source.balance) }}
-            </span>
+                    {{ format_currency(source.balance) }}
+                </span>
             </div>
             {% endfor %}
 
@@ -119,7 +132,6 @@
             </div>
 
         </div>
-
 
         <!-- SIDEBAR BOTTOM -->
         <div class="sidebar-bottom">
@@ -135,13 +147,13 @@
                     </span>
                 </div>
 
-                <strong>Little steps,</strong>
-                <strong>big savings!</strong>
-                <p>Keep your money goals close.</p>
+                <strong>Langkah kecil,</strong>
+                <strong>tabungan bertambah!</strong>
+                <p>Wujudkan tujuan keuanganmu.</p>
             </div>
 
             <div class="sidebar-foot">
-                made with ♡ for your better days
+                dibuat dengan &#9825; untuk hari-harimu yang lebih baik
             </div>
 
         </div>
@@ -153,11 +165,11 @@
         <header class="topbar">
             <div>
                 <div class="topbar-kicker">
-                    YOUR PERSONAL FINANCE SPACE
+                    RUANG KEUANGAN PRIBADIMU
                 </div>
 
                 <h1>
-                    {% block heading %}Hello there!{% endblock %}
+                    {% block heading %}Halo!{% endblock %}
                 </h1>
             </div>
         </header>
@@ -182,8 +194,8 @@
 
         <footer class="page-footer">
             MoneyTrack
-            <span>·</span>
-            small steps toward mindful money habits
+            <span>&middot;</span>
+            langkah kecil menuju kebiasaan keuangan yang lebih baik
         </footer>
 
     </main>

@@ -1,24 +1,24 @@
 {% extends "base.html" %}
 
 {% block title %}Dashboard | MoneyTrack{% endblock %}
-{% block heading %}Your money overview{% endblock %}
+{% block heading %}Ringkasan Keuanganmu{% endblock %}
 
 {% block content %}
 
 <!-- WELCOME SECTION -->
 <section class="welcome-panel">
     <div class="welcome-content">
-        <span class="eyebrow">A LITTLE CHECK-IN ✿</span>
+        <span class="eyebrow">RINGKASAN KEUANGAN HARI INI ✿</span>
 
-        <h2>Make room for what matters.</h2>
+        <h2></h2>Atur keuangan untuk hal yang berarti.
 
         <p>
-            Here’s a gentle overview of your money today.
-            Every little step counts.
+            Berikut ringkasan kondisi keuanganmu hari ini.
+            Setiap langkah kecil tetap berarti.
         </p>
 
         <a class="button button-light" href="{{ url_for('add_transaction') }}">
-            ＋ Add a transaction
+            ＋ Tambah transaksi
         </a>
     </div>
 
@@ -142,7 +142,7 @@
 
         <div class="panel-heading">
             <div>
-                <h3>Income & expense</h3>
+                <h3>Pemasukan & pengeluaran</h3>
                 <p>Ringkasan transaksi per bulan</p>
             </div>
 
@@ -177,7 +177,7 @@
 
         <div class="panel-heading">
             <div>
-                <h3>Expense categories</h3>
+                <h3>Kategori pengeluaran</h3>
                 <p>Ke mana uangmu pergi?</p>
             </div>
 
@@ -197,7 +197,7 @@
 <div class="spending-insight">
     <div class="insight-heading">
         <span class="insight-icon">✦</span>
-        <span>Spending insight</span>
+        <span>Wawasan Pengeluaran</span>
     </div>
 
     <h4>
@@ -307,7 +307,7 @@
 
     <div class="panel-heading">
         <div>
-            <h3>Recent transactions</h3>
+            <h3>Transaksi Terbaru</h3>
             <p>Aktivitas keuangan terakhirmu</p>
         </div>
 
@@ -390,7 +390,7 @@
 
         <p>
             Catat pemasukan atau pengeluaran pertamamu
-            untuk mulai mengisi dashboard.
+            untuk mulai mengisi dasbor.
         </p>
 
         <a class="button button-primary" href="{{ url_for('add_transaction') }}">
